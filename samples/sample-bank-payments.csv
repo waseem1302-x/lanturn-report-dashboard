@@ -1,0 +1,5 @@
+date,payer_name,reference,amount,currency,description
+2026-12-10,Aisha Khan,CCN-0002-1,1050000,USD,Capital call payment
+2026-12-11,Ben Lim,CCN-0002-2,315000,USD,Capital call partial payment
+2026-12-11,Chen Wei,CCN-0002-3,420000,USD,Capital call payment
+2026-12-12,Island Holdings,UNKNOWN-001,50000,USD,Unmatched payment

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lanturn Report Dashboard — Demo</title>
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>Lanturn Report Dashboard</h1>
+    <p class="subtitle">Fund administration demo &middot; synthetic data only &middot; no real bank connection &middot; no live filing</p>
+  </div>
+  <div class="top-right">
+    <span class="badge">SAMPLE &mdash; DRAFT</span>
+    <label class="role">Role
+      <select id="roleSelect">
+        <option value="preparer">Preparer</option>
+        <option value="reviewer">Reviewer</option>
+      </select>
+    </label>
+  </div>
+</header>
+
+<main>
+  <section class="stats" aria-label="Counters">
+    <div class="stat"><span class="stat-label">Reports today</span><span class="stat-num" id="statToday">0</span></div>
+    <div class="stat"><span class="stat-label">Reports this month</span><span class="stat-num" id="statMonth">0</span></div>
+    <div class="stat"><span class="stat-label">LPs imported</span><span class="stat-num" id="statLps">0</span></div>
+    <div class="stat"><span class="stat-label">Outstanding</span><span class="stat-num" id="statOutstanding">&mdash;</span></div>
+  </section>
+
+  <p class="note">How it works: import the fund ledger, paste the manager&rsquo;s message, build the reports, watch payments arrive on the simulated live feed. A Reviewer approves before anything is sent. Data lives only in this tab and resets on reload.</p>
+
+  <!-- STEP 1 -->
+  <section class="card" id="step1">
+    <h2>Step 1 &middot; Import the fund ledger</h2>
+    <p class="hint">Upload an LFS export, ledger CSV or Excel file. Columns are detected automatically. Nothing is typed by hand.</p>
+    <div class="row">
+      <input type="file" id="fileInput" accept=".csv,.xlsx,.xls">
+      <button id="sampleLfsBtn" class="btn primary">Sample LFS export</button>
+    </div>
+    <div id="detected" class="chips" aria-live="polite"></div>
+    <div id="totals" class="totals" aria-live="polite"></div>
+    <div class="table-wrap"><table id="previewTable"></table></div>
+    <div class="row">
+      <button id="buildStatementsBtn" class="btn" disabled>Build Capital Account Statements</button>
+      <button id="buildLettersBtn" class="btn" disabled>Build Capital Call Letter Pack</button>
+    </div>
+  </section>
+
+  <!-- STEP 2 -->
+  <section class="card" id="step2">
+    <h2>Step 2 &middot; Manager&rsquo;s message &rarr; capital call</h2>
+    <p class="hint">Paste the manager&rsquo;s message. The figures are extracted; all maths is fixed arithmetic, never an LLM.</p>
+    <textarea id="managerMsg" rows="4">Hi team, please process a capital call of $2,000,000 for Meridian Growth Fund II, plus a management fee of $100,000, due 16 December 2026. Thanks, Veli</textarea>
+    <div class="row">
+      <button id="parseMsgBtn" class="btn primary">Parse message</button>
+    </div>
+    <div id="parsed" aria-live="polite"></div>
+    <div id="checks" aria-live="polite"></div>
+    <div class="table-wrap"><table id="allocationTable"></table></div>
+    <div class="row">
+      <button id="generateCallBtn" class="btn" disabled>Generate Capital Call Notice</button>
+    </div>
+  </section>
+
+  <!-- STEP 3 -->
+  <section class="card" id="step3">
+    <h2>Step 3 &middot; Payments <span class="badge live">SIMULATED LIVE FEED</span></h2>
+    <p class="hint">Simulation only. No real bank connection. Clean payments apply instantly; anything that cannot be matched stops as an exception for a Reviewer.</p>
+    <div class="row">
+      <button id="startFeedBtn" class="btn primary">Start live feed</button>
+      <button id="sampleBankBtn" class="btn">Load sample bank file</button>
+      <span id="feedStatus" class="muted">Feed idle.</span>
+    </div>
+    <div id="feedLog" class="feed-log" aria-live="polite"></div>
+    <h3>Tracker</h3>
+    <div class="table-wrap"><table id="trackerTable"></table></div>
+    <div id="exceptions" aria-live="polite"></div>
+    <h3>Updated statements ready to send</h3>
+    <div id="pendingSends" aria-live="polite"><p class="muted">None yet. Statements appear here after a payment lands.</p></div>
+  </section>
+
+  <!-- STEP 4 -->
+  <section class="card" id="step4">
+    <h2>Step 4 &middot; Unpaid tracker &amp; reminder</h2>
+    <p class="hint">The largest unpaid LP first. A reminder is only a draft until a Reviewer approves it. This demo sends nothing.</p>
+    <div id="unpaidList" aria-live="polite"><p class="muted">Create a capital call first.</p></div>
+    <div id="reminderDraft" aria-live="polite"></div>
+  </section>
+
+  <!-- DOCUMENTS -->
+  <section class="card" id="documents">
+    <h2>Documents</h2>
+    <p class="hint">Official format. Every document carries a SAMPLE &mdash; DRAFT stamp and watermark. Download prints cleanly to A4 PDF.</p>
+    <div class="row">
+      <label>Show
+        <select id="docSelect">
+          <option value="statement">Capital Account Statement</option>
+          <option value="notice">Capital Call Notice</option>
+          <option value="agreement">Subscription Agreement</option>
+        </select>
+      </label>
+      <button id="downloadDocBtn" class="btn">Download document (HTML)</button>
+    </div>
+    <div id="docArea"></div>
+  </section>
+
+  <section class="card">
+    <h2>Audit log</h2>
+    <ol id="auditLog" class="audit"></ol>
+  </section>
+</main>
+
+<footer>
+  <p>Demo only. Synthetic data. Lanturn&rsquo;s real templates, LP data and bank formats are private; this layout is a plausible official format built from public research. Nothing here files with ACRA, IRAS, CPF or MOM.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
