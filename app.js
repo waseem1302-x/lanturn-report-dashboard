@@ -1,12 +1,15 @@
 /* Lanturn Report Dashboard — public static demo.
    Client-side only. All data lives in memory and resets on reload.
    No LLM is used for maths: parsing extracts figures, allocation and
-   roll-forward use fixed arithmetic. No real bank connection. */
+   roll-forward use fixed arithmetic. No real bank connection.
+   Documents download as real PDF files (jsPDF via CDN, with a
+   hand-built raw-PDF fallback). Nothing opens inline in the app. */
 "use strict";
 
 const $ = (id) => document.getElementById(id);
 const money = (n) => "USD " + Math.round(n).toLocaleString("en-US");
 const fmtDate = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const state = {
   role: "preparer",
@@ -19,6 +22,11 @@ const state = {
   reportsMonth: 0,
   feedTimer: null,
   feedIndex: 0,
+  feedIntervalMs: 2500,
+  feedDoneResolver: null,
+  runInProgress: false,
+  runReportsBuilt: 0,
+  runPaymentsMatched: 0,
 };
 
 const SAMPLE_LPS = [
@@ -48,6 +56,7 @@ function audit(text) {
 function countReport() {
   state.reportsToday += 1;
   state.reportsMonth += 1;
+  state.runReportsBuilt += 1;
   $("statToday").textContent = state.reportsToday;
   $("statMonth").textContent = state.reportsMonth;
 }
@@ -127,6 +136,7 @@ function loadLps(lps, detected, sourceLabel) {
   $("buildLettersBtn").disabled = false;
   renderUnpaid();
   audit(`Imported ${state.lps.length} LPs from ${sourceLabel}.`);
+  return state.lps;
 }
 function importFile(file) {
   const name = file.name.toLowerCase();
@@ -134,6 +144,7 @@ function importFile(file) {
     file.text().then((t) => {
       const { lps, detected } = rowsToLps(parseCsvText(t));
       loadLps(lps, detected, file.name);
+      renderDoc();
     });
   } else if (window.XLSX) {
     file.arrayBuffer().then((buf) => {
@@ -141,6 +152,7 @@ function importFile(file) {
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
       const { lps, detected } = rowsToLps(rows.map((r) => r.map(String)));
       loadLps(lps, detected, file.name);
+      renderDoc();
     });
   } else {
     alert("Excel needs the SheetJS CDN. Save the file as CSV and upload that instead.");
@@ -177,6 +189,22 @@ function rollForwardChecks() {
     return { lp: lp.name, ok, detail: `Opening ${money(lp.openingNav)} + contributions ${money(lp.contributions)} − distributions ${money(lp.distributions)} = ${money(expected)}; closing ${money(lp.closingNav)}.` };
   });
 }
+function parseMessageAndAllocate() {
+  state.call = { ...parseManagerMessage($("managerMsg").value), allocations: [] };
+  state.call.allocations = allocateCall();
+  const checks = rollForwardChecks();
+  $("parsed").innerHTML = `<p><strong>Parsed:</strong> ${state.call.fund} — call ${money(state.call.callAmount)}, fee ${money(state.call.fee)}, due ${fmtDate(state.call.dueDate)}.</p>`;
+  $("checks").innerHTML = "<h3>Checks</h3>" + checks.map((c) =>
+    `<p class="${c.ok ? "pass" : "fail"}">${c.ok ? "PASS" : "FAIL"} — ${c.lp}</p><p class="muted">${c.detail}</p>`).join("");
+  $("allocationTable").innerHTML =
+    "<tr><th>LP</th><th>Share</th><th>Capital call</th><th>Fee</th><th>Total due</th></tr>" +
+    state.call.allocations.map((a) => `<tr><td>${a.lp}</td><td>${Math.round(a.share * 100)}%</td><td>${money(a.call)}</td><td>${money(a.fee)}</td><td>${money(a.total)}</td></tr>`).join("");
+  $("generateCallBtn").disabled = false;
+  renderTracker();
+  renderUnpaid();
+  audit("Manager message parsed; allocation built (50/30/20).");
+  return state.call;
+}
 
 /* ---------- Step 3: live feed ---------- */
 const FEED_PAYMENTS = [
@@ -191,6 +219,7 @@ function matchPayment(p) {
   if (alloc && p.amount <= alloc.total) {
     alloc.paid = (alloc.paid || 0) + p.amount;
     state.payments.push({ ...p, status: alloc.paid >= alloc.total ? "paid in full" : "partial" });
+    state.runPaymentsMatched += 1;
     state.pendingSends.push({ lp: p.payer, label: `Updated statement — ${p.payer} (${money(p.amount)} received)` });
     audit(`Live feed: ${money(p.amount)} from ${p.payer} matched and applied.`);
   } else {
@@ -249,12 +278,45 @@ function renderPendingSends() {
   if (!state.pendingSends.length) { el.innerHTML = "<p class='muted'>None yet. Statements appear here after a payment lands.</p>"; return; }
   el.innerHTML = state.pendingSends.map((s, i) => `
     <div class="row"><span>${s.label}</span>
+    <button class="btn" data-pdf="${i}">Download PDF</button>
     <button class="btn primary" data-send="${i}">Reviewer approve &amp; send (simulated)</button></div>`).join("");
+  el.querySelectorAll("[data-pdf]").forEach((b) => b.onclick = () => {
+    const s = state.pendingSends[Number(b.dataset.pdf)];
+    downloadPdf("statement", s.lp);
+  });
   el.querySelectorAll("[data-send]").forEach((b) => b.onclick = () => {
     if (!requireReviewer("approve a statement send")) return;
     const s = state.pendingSends.splice(Number(b.dataset.send), 1)[0];
     audit(`Statement for ${s.lp} approved and sent (simulated) by Reviewer.`);
     renderPendingSends();
+  });
+}
+function startFeed() {
+  if (!state.call) { alert("Parse a manager message first."); return Promise.resolve(false); }
+  if (state.feedTimer) return Promise.resolve(false);
+  state.feedIndex = 0;
+  $("feedStatus").textContent = "Feed live — payments arriving…";
+  $("feedLog").innerHTML = "";
+  audit("Simulated live feed started.");
+  return new Promise((resolve) => {
+    state.feedDoneResolver = resolve;
+    state.feedTimer = setInterval(() => {
+      if (state.feedIndex >= FEED_PAYMENTS.length) {
+        clearInterval(state.feedTimer);
+        state.feedTimer = null;
+        $("feedStatus").textContent = "Feed finished.";
+        audit("Simulated live feed finished.");
+        const r = state.feedDoneResolver;
+        state.feedDoneResolver = null;
+        if (r) r(true);
+        return;
+      }
+      const p = FEED_PAYMENTS[state.feedIndex++];
+      const div = document.createElement("div");
+      div.textContent = `${new Date().toLocaleTimeString()} — ${money(p.amount)} from ${p.payer} (ref ${p.ref})`;
+      $("feedLog").appendChild(div);
+      matchPayment(p);
+    }, state.feedIntervalMs);
   });
 }
 
@@ -286,73 +348,306 @@ function renderUnpaid() {
   }
 }
 
-/* ---------- Documents ---------- */
-function docShell({ fund, dept, title, ref, date, body, page }) {
-  return `<article class="doc">
-    <div class="doc-head"><div><div class="fund">${fund}</div><div class="dept">${dept}</div></div>
-    <div>Ref ${ref}<br>${fmtDate(date)}</div></div>
-    <div class="doc-title-row"><h3>${title}</h3><div class="stamp">SAMPLE &mdash; DRAFT<br>NOT FOR SIGNING OR FILING</div></div>
-    ${body}
-    <div class="sig"><div>Prepared by<br>Lanturn Fund Administration</div><div>Reviewed by<br>Reviewer</div></div>
-    <div class="doc-foot"><span>SAMPLE &mdash; DRAFT</span><span>Page ${page}</span></div>
-  </article>`;
+/* ---------- Documents: plain-text content, downloaded as real PDFs ---------- */
+function docMeta(kind) {
+  if (kind === "notice") return { title: "Capital Call Notice", ref: "CCN-0002", file: "capital-call-notice.pdf" };
+  if (kind === "agreement") return { title: "Subscription Agreement — Draft", ref: "SA-2026-12", file: "subscription-agreement.pdf" };
+  return { title: "Capital Account Statement", ref: "CAS-2026-12", file: "capital-account-statement.pdf" };
 }
-function statementDoc(lp) {
-  const rows = [
-    ["Commitment", money(lp.commitment)],
-    ["Paid-in to date", money(lp.paidIn)],
-    ["Unfunded commitment", money(lp.commitment - lp.paidIn)],
-    ["Opening NAV", money(lp.openingNav)],
-    ["Contributions", money(lp.contributions)],
-    ["Distributions", `(${money(lp.distributions)})`],
-    ["Closing NAV", money(lp.closingNav)],
-  ];
-  return docShell({
-    fund: "Meridian Growth Fund II", dept: "Fund Administration",
-    title: "Capital Account Statement", ref: "CAS-2026-12", date: new Date("2026-12-02"), page: "1 of 1",
-    body: `<div class="memo"><div><b>To</b><span>${lp.name}</span></div><div><b>Period</b><span>1 November 2026 – 30 November 2026</span></div></div>
-    <h4>1 &middot; Capital account</h4>
-    <table>${rows.map((r, i) => `<tr${i === rows.length - 1 ? ' class="total"' : ""}><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("")}</table>
-    <h4>2 &middot; Roll-forward check</h4>
-    <p>Opening NAV ${money(lp.openingNav)} + contributions ${money(lp.contributions)} − distributions ${money(lp.distributions)} = closing NAV ${money(lp.closingNav)}. <span class="pass">PASS</span></p>
-    <p>This statement is a sample draft prepared from synthetic data. It is not a real statement and has not been sent to any investor.</p>`,
-  });
+function docLines(kind, lpName) {
+  const meta = docMeta(kind);
+  const lines = [];
+  lines.push("Meridian Growth Fund II");
+  lines.push("Fund Administration");
+  lines.push("");
+  lines.push(meta.title);
+  lines.push(`Ref ${meta.ref}  |  2 December 2026`);
+  lines.push("SAMPLE — DRAFT — NOT FOR SIGNING OR FILING");
+  lines.push("");
+  if (kind === "statement") {
+    const lps = lpName ? state.lps.filter((lp) => lp.name === lpName) : state.lps;
+    lps.forEach((lp, idx) => {
+      if (idx > 0) lines.push("");
+      lines.push(`To: ${lp.name}`);
+      lines.push("Period: 1 November 2026 – 30 November 2026");
+      lines.push("");
+      lines.push("1. Capital account");
+      lines.push(`Commitment: ${money(lp.commitment)}`);
+      lines.push(`Paid-in to date: ${money(lp.paidIn)}`);
+      lines.push(`Unfunded commitment: ${money(lp.commitment - lp.paidIn)}`);
+      lines.push(`Opening NAV: ${money(lp.openingNav)}`);
+      lines.push(`Contributions: ${money(lp.contributions)}`);
+      lines.push(`Distributions: (${money(lp.distributions)})`);
+      lines.push(`Closing NAV: ${money(lp.closingNav)}`);
+      lines.push("");
+      lines.push("2. Roll-forward check");
+      lines.push(`Opening NAV ${money(lp.openingNav)} + contributions ${money(lp.contributions)} - distributions ${money(lp.distributions)} = closing NAV ${money(lp.closingNav)}. PASS`);
+      lines.push("");
+      lines.push("This statement is a sample draft prepared from synthetic data. It is not a real statement and has not been sent to any investor.");
+    });
+  } else if (kind === "notice" && state.call) {
+    const c = state.call;
+    lines.push("To: All Limited Partners");
+    lines.push("From: Lanturn Fund Administration");
+    lines.push(`Subject: Capital call — ${money(c.callAmount)} plus management fee ${money(c.fee)}`);
+    lines.push(`Due date: ${fmtDate(c.dueDate)}`);
+    lines.push("");
+    lines.push("1. Amount called");
+    lines.push(`A capital call of ${money(c.callAmount)} and a management fee of ${money(c.fee)} are due on ${fmtDate(c.dueDate)}.`);
+    lines.push("");
+    lines.push("2. Allocation by Limited Partner");
+    c.allocations.forEach((a) => {
+      lines.push(`${a.lp}: capital call ${money(a.call)}, fee ${money(a.fee)}, total due ${money(a.total)}`);
+    });
+    const totalCall = c.allocations.reduce((s, a) => s + a.call, 0);
+    const totalFee = c.allocations.reduce((s, a) => s + a.fee, 0);
+    lines.push(`Total: capital call ${money(totalCall)}, fee ${money(totalFee)}, total due ${money(totalCall + totalFee)}`);
+    lines.push("");
+    lines.push("Please pay the amount shown for your partnership by the due date, quoting your reference. This is a sample draft, not a real call notice.");
+  } else if (kind === "agreement") {
+    const lp = state.lps[0];
+    lines.push(`Investor: ${lp ? lp.name : "—"}`);
+    lines.push(`Commitment: ${lp ? money(lp.commitment) : "—"}`);
+    lines.push("");
+    lines.push("1. Subscription");
+    lines.push("The Investor agrees to subscribe for an interest in the Fund in the amount shown above, subject to the terms of the Fund documents.");
+    lines.push("");
+    lines.push("2. KYC");
+    lines.push("This draft may only be completed once KYC status is Cleared. KYC is a compliance step; this demo performs no real KYC check.");
+    lines.push("");
+    lines.push("3. Signature");
+    lines.push("The Investor signs below to confirm the subscription. This is a sample draft only and must not be signed or filed.");
+  } else {
+    lines.push("Build the document first.");
+  }
+  lines.push("");
+  lines.push("Prepared by: Lanturn Fund Administration");
+  lines.push("Reviewed by: Reviewer");
+  return lines;
 }
-function noticeDoc() {
-  const c = state.call;
-  const rows = c.allocations.map((a) => `<tr><td>${a.lp}</td><td>${money(a.call)}</td><td>${money(a.fee)}</td><td>${money(a.total)}</td></tr>`).join("");
-  const totalCall = c.allocations.reduce((s, a) => s + a.call, 0);
-  const totalFee = c.allocations.reduce((s, a) => s + a.fee, 0);
-  return docShell({
-    fund: c.fund, dept: "Fund Administration",
-    title: "Capital Call Notice", ref: "CCN-0002", date: new Date("2026-12-02"), page: "1 of 1",
-    body: `<div class="memo"><div><b>To</b><span>All Limited Partners</span></div><div><b>From</b><span>Lanturn Fund Administration</span></div><div><b>Subject</b><span>Capital call — ${money(c.callAmount)} plus management fee ${money(c.fee)}</span></div><div><b>Due date</b><span>${fmtDate(c.dueDate)}</span></div></div>
-    <h4>1 &middot; Amount called</h4>
-    <p>A capital call of ${money(c.callAmount)} and a management fee of ${money(c.fee)} are due on ${fmtDate(c.dueDate)}.</p>
-    <h4>2 &middot; Allocation by Limited Partner</h4>
-    <table><tr><th>LP</th><th>Capital call</th><th>Fee</th><th>Total due</th></tr>${rows}
-    <tr class="total"><td>Total</td><td>${money(totalCall)}</td><td>${money(totalFee)}</td><td>${money(totalCall + totalFee)}</td></tr></table>
-    <p>Please pay the amount shown for your partnership by the due date, quoting your reference. This is a sample draft, not a real call notice.</p>`,
-  });
+function asciiLine(s) {
+  return String(s).replace(/[^ -~]/g, "-");
 }
-function agreementDoc() {
-  const lp = state.lps[0];
-  return docShell({
-    fund: "Meridian Growth Fund II", dept: "Fund Administration",
-    title: "Subscription Agreement — Draft", ref: "SA-2026-12", date: new Date("2026-12-02"), page: "1 of 1",
-    body: `<div class="memo"><div><b>Investor</b><span>${lp ? lp.name : "—"}</span></div><div><b>Commitment</b><span>${lp ? money(lp.commitment) : "—"}</span></div></div>
-    <h4>1 &middot; Subscription</h4><p>The Investor agrees to subscribe for an interest in the Fund in the amount shown above, subject to the terms of the Fund documents.</p>
-    <h4>2 &middot; KYC</h4><p>This draft may only be completed once KYC status is Cleared. KYC is a compliance step; this demo performs no real KYC check.</p>
-    <h4>3 &middot; Signature</h4><p>The Investor signs below to confirm the subscription. This is a sample draft only and must not be signed or filed.</p>`,
+function downloadBlob(blob, filename) {
+  // A real file download, like Chrome: anchor + download attribute + Blob URL.
+  // It never opens a new window and never renders inline.
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function buildPdfWithJsPdf(lines, title) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: "pt", format: "a4" });
+  const pageW = 595, pageH = 842, margin = 56, lineH = 15;
+  const bodyLines = [];
+  lines.forEach((l) => {
+    const wrapped = doc.splitTextToSize(asciiLine(l) || " ", pageW - margin * 2);
+    bodyLines.push(...wrapped);
   });
+  const perPage = Math.floor((pageH - 150) / lineH);
+  const totalPages = Math.max(1, Math.ceil(bodyLines.length / perPage));
+  for (let p = 0; p < totalPages; p++) {
+    if (p > 0) doc.addPage();
+    // Watermark, light grey, diagonal.
+    doc.saveGraphicsState();
+    doc.setTextColor(235, 235, 235);
+    doc.setFontSize(44);
+    doc.text("SAMPLE - DRAFT", 110, 420, { angle: -28 });
+    doc.restoreGraphicsState();
+    // Header.
+    doc.setTextColor(20, 20, 20);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(15);
+    doc.text(asciiLine(title), margin, 64);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(110, 110, 110);
+    doc.text("Lanturn Fund Administration  |  SAMPLE - DRAFT", margin, 82);
+    doc.setDrawColor(20, 20, 20);
+    doc.line(margin, 92, pageW - margin, 92);
+    // Body.
+    doc.setTextColor(20, 20, 20);
+    doc.setFontSize(10.5);
+    const chunk = bodyLines.slice(p * perPage, (p + 1) * perPage);
+    chunk.forEach((l, i) => doc.text(l, margin, 116 + i * lineH));
+    // Footer.
+    doc.setFontSize(9);
+    doc.setTextColor(110, 110, 110);
+    doc.text(`SAMPLE - DRAFT  |  Page ${p + 1} of ${totalPages}`, margin, pageH - 40);
+  }
+  return doc.output("blob");
+}
+/* Minimal hand-built PDF, used only if the jsPDF CDN is unavailable.
+   Valid PDF 1.4: catalog, pages, Helvetica font, one content stream
+   per page, and a correct xref table. ASCII text only. */
+function buildRawPdf(lines, title) {
+  const safe = lines.map((l) => asciiLine(l).replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)"));
+  const perPage = 46;
+  const pages = [];
+  for (let i = 0; i < safe.length; i += perPage) pages.push(safe.slice(i, i + perPage));
+  if (!pages.length) pages.push([""]);
+  const totalPages = pages.length;
+  const objects = [];
+  // 1: catalog, 2: pages, 3: font; content streams start at 4, page objects after.
+  const contentStart = 4;
+  const pageStart = contentStart + totalPages;
+  const kids = [];
+  for (let p = 0; p < totalPages; p++) kids.push(`${pageStart + p} 0 R`);
+  objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+  objects[2] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${totalPages} >>`;
+  objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+  pages.forEach((pageLines, p) => {
+    let stream = "0.92 g\nBT /F1 40 Tf 1 0 -0.5 1 120 420 Tm (SAMPLE - DRAFT) Tj ET\n0 g\n";
+    stream += `BT /F1 15 Tf 56 780 Td (${asciiLine(title).replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)")}) Tj ET\n`;
+    stream += "BT /F1 10 Tf 56 760 Td (Lanturn Fund Administration  |  SAMPLE - DRAFT) Tj ET\n";
+    let y = 730;
+    pageLines.forEach((l) => {
+      const text = l.slice(0, 95);
+      stream += `BT /F1 10 Tf 56 ${y} Td (${text}) Tj ET\n`;
+      y -= 14;
+    });
+    stream += `BT /F1 9 Tf 56 40 Td (SAMPLE - DRAFT  |  Page ${p + 1} of ${totalPages}) Tj ET\n`;
+    objects[contentStart + p] = `<< /Length ${stream.length} >>\nstream\n${stream}endstream`;
+    objects[pageStart + p] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentStart + p} 0 R >>`;
+  });
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (let i = 1; i < objects.length; i++) {
+    offsets[i] = pdf.length;
+    pdf += `${i} 0 obj\n${objects[i]}\nendobj\n`;
+  }
+  const xrefAt = pdf.length;
+  pdf += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
+  for (let i = 1; i < objects.length; i++) {
+    pdf += String(offsets[i]).padStart(10, "0") + " 00000 n \n";
+  }
+  pdf += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF`;
+  return new Blob([pdf], { type: "application/pdf" });
+}
+function downloadPdf(kind, lpName) {
+  const meta = docMeta(kind);
+  if (kind === "notice" && !state.call) { alert("Parse a manager message and generate a capital call first."); return; }
+  if (kind === "statement" && !state.lps.length) { alert("Import the sample LFS export first."); return; }
+  const lines = docLines(kind, lpName);
+  let blob;
+  if (window.jspdf && window.jspdf.jsPDF) {
+    blob = buildPdfWithJsPdf(lines, meta.title);
+  } else {
+    blob = buildRawPdf(lines, meta.title);
+  }
+  downloadBlob(blob, meta.file);
+  audit(`Downloaded ${meta.title} as a PDF file.`);
 }
 function renderDoc() {
   const kind = $("docSelect").value;
-  let html = "";
-  if (kind === "statement") html = state.lps.length ? state.lps.map(statementDoc).join("") : "<p class='muted'>Import the sample LFS export first.</p>";
-  else if (kind === "notice") html = state.call ? noticeDoc() : "<p class='muted'>Parse a manager message and generate a capital call first.</p>";
-  else html = agreementDoc();
-  $("docArea").innerHTML = html;
+  const meta = docMeta(kind);
+  const ready = (kind === "statement" && state.lps.length) || (kind === "notice" && state.call) || kind === "agreement";
+  $("docStatus").textContent = ready
+    ? `${meta.title} ready — click “Download document (PDF)” to save it as a real PDF file.`
+    : "Import the sample LFS export first, then build a document.";
+}
+
+/* ---------- Run the whole fund month ---------- */
+function resetRunState() {
+  if (state.feedTimer) { clearInterval(state.feedTimer); state.feedTimer = null; }
+  state.call = null;
+  state.payments = [];
+  state.exceptions = [];
+  state.pendingSends = [];
+  state.feedIndex = 0;
+  state.feedIntervalMs = 700;
+  state.runReportsBuilt = 0;
+  state.runPaymentsMatched = 0;
+  $("feedLog").innerHTML = "";
+  $("feedStatus").textContent = "Feed idle.";
+  $("parsed").innerHTML = "";
+  $("checks").innerHTML = "";
+  $("allocationTable").innerHTML = "";
+  $("trackerTable").innerHTML = "";
+  $("statOutstanding").textContent = "—";
+  $("exceptions").innerHTML = "";
+  renderPendingSends();
+  renderUnpaid();
+}
+async function runWholeMonth() {
+  if (state.runInProgress) return;
+  state.runInProgress = true;
+  const btn = $("runMonthBtn");
+  btn.disabled = true;
+  const t0 = performance.now();
+  const stepsEl = $("runSteps");
+  stepsEl.innerHTML = "";
+  $("runProgress").style.width = "0%";
+  $("runStatus").textContent = "Running…";
+  resetRunState();
+  const totalSteps = 7;
+  let done = 0;
+  const step = async (label, detail, fn) => {
+    const li = document.createElement("li");
+    li.className = "run-step running";
+    li.innerHTML = `<span class="run-icon">…</span> <strong>${label}</strong><span class="run-detail"></span>`;
+    stepsEl.appendChild(li);
+    await sleep(450);
+    const result = fn ? fn() : "";
+    li.className = "run-step done";
+    li.querySelector(".run-icon").textContent = "✓";
+    li.querySelector(".run-detail").textContent = " " + (result || detail || "");
+    done += 1;
+    $("runProgress").style.width = Math.round((done / totalSteps) * 100) + "%";
+  };
+  try {
+    await step("Import the fund ledger", "", () => {
+      const { lps, detected } = rowsToLps(parseCsvText(SAMPLE_CSV));
+      loadLps(lps, detected, "LFS_export_sample.csv");
+      renderDoc();
+      return `${state.lps.length} LPs, Commitment ${money(10000000)}, NAV ${money(6030000)} — nothing typed.`;
+    });
+    await step("Parse the manager's message", "", () => {
+      parseMessageAndAllocate();
+      return `${state.call.fund} — call ${money(state.call.callAmount)}, fee ${money(state.call.fee)}, due ${fmtDate(state.call.dueDate)}.`;
+    });
+    await step("Allocate the capital call", "", () => {
+      const ok = rollForwardChecks().every((c) => c.ok);
+      return `Pro-rata 50/30/20, roll-forward checks ${ok ? "all PASS" : "see checks"}.`;
+    });
+    await step("Build the letters and statements", "", () => {
+      $("docSelect").value = "notice";
+      renderDoc();
+      countReport();
+      $("docSelect").value = "statement";
+      renderDoc();
+      countReport();
+      audit("Run the whole fund month: Capital Call Letter Pack and Capital Account Statements built.");
+      return `${state.lps.length} statements and 1 letter pack built.`;
+    });
+    await step("Simulated live feed — payments arrive", "", async () => {
+      await startFeed();
+      return `${state.runPaymentsMatched} payments matched, ${state.exceptions.length} exception.`;
+    });
+    await step("Exceptions", "", () => {
+      if (!state.exceptions.length) return "No exceptions — every payment matched.";
+      return `${state.exceptions.length} payment could not be matched and is waiting for a Reviewer. The ledger was not changed.`;
+    });
+    await step("Updated statements", "", () => {
+      return `${state.pendingSends.length} updated statements queued, waiting for Reviewer approval before send.`;
+    });
+  } finally {
+    state.feedIntervalMs = 2500;
+  }
+  const seconds = ((performance.now() - t0) / 1000).toFixed(1);
+  const totalPaid = state.call ? state.call.allocations.reduce((s, a) => s + (a.paid || 0), 0) : 0;
+  $("afterSummary").innerHTML =
+    `<strong>This run took ${seconds} seconds.</strong><br>` +
+    `${state.runReportsBuilt} reports built, ${state.runPaymentsMatched} payments matched (${money(totalPaid)}), ` +
+    `${state.exceptions.length} exception, ${state.pendingSends.length} statements waiting for Reviewer approval.`;
+  $("runStatus").textContent = `Finished in ${seconds} seconds.`;
+  audit(`Run the whole fund month finished in ${seconds} seconds.`);
+  btn.disabled = false;
+  state.runInProgress = false;
 }
 
 /* ---------- wiring ---------- */
@@ -390,19 +685,7 @@ $("buildLettersBtn").onclick = () => {
 };
 $("parseMsgBtn").onclick = () => {
   if (!state.lps.length) { alert("Import the sample LFS export first."); return; }
-  state.call = { ...parseManagerMessage($("managerMsg").value), allocations: [] };
-  state.call.allocations = allocateCall();
-  const checks = rollForwardChecks();
-  $("parsed").innerHTML = `<p><strong>Parsed:</strong> ${state.call.fund} — call ${money(state.call.callAmount)}, fee ${money(state.call.fee)}, due ${fmtDate(state.call.dueDate)}.</p>`;
-  $("checks").innerHTML = "<h3>Checks</h3>" + checks.map((c) =>
-    `<p class="${c.ok ? "pass" : "fail"}">${c.ok ? "PASS" : "FAIL"} — ${c.lp}</p><p class="muted">${c.detail}</p>`).join("");
-  $("allocationTable").innerHTML =
-    "<tr><th>LP</th><th>Share</th><th>Capital call</th><th>Fee</th><th>Total due</th></tr>" +
-    state.call.allocations.map((a) => `<tr><td>${a.lp}</td><td>${Math.round(a.share * 100)}%</td><td>${money(a.call)}</td><td>${money(a.fee)}</td><td>${money(a.total)}</td></tr>`).join("");
-  $("generateCallBtn").disabled = false;
-  renderTracker();
-  renderUnpaid();
-  audit("Manager message parsed; allocation built (50/30/20).");
+  parseMessageAndAllocate();
 };
 $("generateCallBtn").onclick = () => {
   if (!state.call) return;
@@ -411,38 +694,10 @@ $("generateCallBtn").onclick = () => {
   countReport();
   audit("Capital Call Notice generated.");
 };
-$("startFeedBtn").onclick = () => {
-  if (!state.call) { alert("Parse a manager message first."); return; }
-  if (state.feedTimer) return;
-  state.feedIndex = 0;
-  $("feedStatus").textContent = "Feed live — payments arriving…";
-  $("feedLog").innerHTML = "";
-  audit("Simulated live feed started.");
-  state.feedTimer = setInterval(() => {
-    if (state.feedIndex >= FEED_PAYMENTS.length) {
-      clearInterval(state.feedTimer);
-      state.feedTimer = null;
-      $("feedStatus").textContent = "Feed finished.";
-      audit("Simulated live feed finished.");
-      return;
-    }
-    const p = FEED_PAYMENTS[state.feedIndex++];
-    const div = document.createElement("div");
-    div.textContent = `${new Date().toLocaleTimeString()} — ${money(p.amount)} from ${p.payer} (ref ${p.ref})`;
-    $("feedLog").appendChild(div);
-    matchPayment(p);
-  }, 2500);
-};
+$("startFeedBtn").onclick = () => { startFeed(); };
 $("docSelect").onchange = renderDoc;
-$("downloadDocBtn").onclick = () => {
-  const html = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Document</title><link rel='stylesheet' href='styles.css'></head><body>" + $("docArea").innerHTML + "</body></html>";
-  const blob = new Blob([html], { type: "text/html" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = $("docSelect").value + ".html";
-  a.click();
-  URL.revokeObjectURL(a.href);
-};
+$("downloadDocBtn").onclick = () => { downloadPdf($("docSelect").value); };
+$("runMonthBtn").onclick = () => { runWholeMonth(); };
 
 renderDoc();
 audit("Demo loaded. Sample data is synthetic.");

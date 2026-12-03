@@ -6,6 +6,7 @@
 <title>Lanturn Report Dashboard — Demo</title>
 <link rel="stylesheet" href="styles.css">
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 </head>
 <body>
 <header class="topbar">
@@ -30,6 +31,31 @@
     <div class="stat"><span class="stat-label">Reports this month</span><span class="stat-num" id="statMonth">0</span></div>
     <div class="stat"><span class="stat-label">LPs imported</span><span class="stat-num" id="statLps">0</span></div>
     <div class="stat"><span class="stat-label">Outstanding</span><span class="stat-num" id="statOutstanding">&mdash;</span></div>
+  </section>
+
+  <!-- RUN THE WHOLE FUND MONTH -->
+  <section class="card run-hero" id="runMonth">
+    <h2>Run the whole fund month</h2>
+    <p class="hint">One click runs the full pipeline live, step by step: import, parse the manager&rsquo;s message, allocate, build the letters, watch payments arrive on the simulated live feed, match them, and queue the updated statements. A Reviewer still approves before anything is sent.</p>
+    <div class="row">
+      <button id="runMonthBtn" class="btn primary big">Run the whole fund month</button>
+      <span id="runStatus" class="muted">Not run yet.</span>
+    </div>
+    <div class="progress" aria-hidden="true"><div id="runProgress" class="progress-bar"></div></div>
+    <ol id="runSteps" class="run-steps" aria-live="polite"></ol>
+    <div class="before-after">
+      <div class="ba-col">
+        <h3>Before &mdash; manual</h3>
+        <p>Manager message &rarr; staff re-type &rarr; letters one by one &rarr; chase investors &rarr; match bank rows by hand &rarr; rebuild statements.</p>
+        <p><strong>About 2 days of staff work.</strong></p>
+        <p class="muted">The &ldquo;about 2 days&rdquo; figure is illustrative demo text, not Lanturn&rsquo;s measured time.</p>
+      </div>
+      <div class="ba-col">
+        <h3>After &mdash; this run</h3>
+        <p id="afterSummary">Run the pipeline to see what it just did.</p>
+        <p class="muted">Time taken is measured live in this tab. Counts are the live counts from this run.</p>
+      </div>
+    </div>
   </section>
 
   <p class="note">How it works: import the fund ledger, paste the manager&rsquo;s message, build the reports, watch payments arrive on the simulated live feed. A Reviewer approves before anything is sent. Data lives only in this tab and resets on reload.</p>
@@ -95,7 +121,7 @@
   <!-- DOCUMENTS -->
   <section class="card" id="documents">
     <h2>Documents</h2>
-    <p class="hint">Official format. Every document carries a SAMPLE &mdash; DRAFT stamp and watermark. Download prints cleanly to A4 PDF.</p>
+    <p class="hint">Official format. Every document carries a SAMPLE &mdash; DRAFT stamp and watermark. Downloading saves a real PDF file to your device, like Chrome does — it does not open inside this app.</p>
     <div class="row">
       <label>Show
         <select id="docSelect">
@@ -104,9 +130,9 @@
           <option value="agreement">Subscription Agreement</option>
         </select>
       </label>
-      <button id="downloadDocBtn" class="btn">Download document (HTML)</button>
+      <button id="downloadDocBtn" class="btn primary">Download document (PDF)</button>
     </div>
-    <div id="docArea"></div>
+    <p id="docStatus" class="muted" aria-live="polite">Import the sample LFS export first, then build a document.</p>
   </section>
 
   <section class="card">
@@ -116,7 +142,7 @@
 </main>
 
 <footer>
-  <p>Demo only. Synthetic data. Lanturn&rsquo;s real templates, LP data and bank formats are private; this layout is a plausible official format built from public research. Nothing here files with ACRA, IRAS, CPF or MOM.</p>
+  <p>Demo only. Synthetic data. Lanturn&rsquo;s real templates, LP data and bank formats are private; this layout is a plausible official format built from public research. Nothing here files with ACRA, IRAS, CPF or MOM. The &ldquo;about 2 days&rdquo; Before figure is illustrative demo text, not Lanturn&rsquo;s measured time.</p>
 </footer>
 
 <script src="app.js"></script>

@@ -123,10 +123,29 @@ tr.total td { font-weight: 700; border-top: 2px solid var(--text); border-bottom
 .sig { margin-top: 28px; display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
 .sig div { min-width: 200px; border-top: 1px solid var(--text); padding-top: 6px; font-size: 13px; }
 .doc-foot { margin-top: 28px; border-top: 1px solid var(--border); padding-top: 8px; color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; }
+.btn.big { padding: 13px 26px; font-size: 17px; font-weight: 600; }
+
+/* ---- Run the whole fund month ---- */
+.run-hero { border: 2px solid var(--accent); }
+.progress { background: #e8e8ed; border-radius: 999px; height: 8px; overflow: hidden; margin: 12px 0; }
+.progress-bar { background: var(--accent); height: 100%; width: 0; transition: width 0.4s ease; }
+.run-steps { list-style: none; margin: 12px 0; padding: 0; }
+.run-step { padding: 8px 0; border-bottom: 1px solid #e8e8ed; font-size: 15px; }
+.run-step:last-child { border-bottom: none; }
+.run-step .run-icon { display: inline-block; width: 22px; text-align: center; font-weight: 700; }
+.run-step.running .run-icon { color: var(--accent); }
+.run-step.done .run-icon { color: var(--ok); }
+.run-detail { color: var(--muted); font-size: 14px; }
+.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+.ba-col { background: #fafafa; border: 1px solid #e8e8ed; border-radius: 12px; padding: 14px; }
+.ba-col h3 { margin: 0 0 6px; font-size: 15px; }
+.ba-col p { margin: 6px 0; font-size: 14px; }
+
 footer { max-width: 1060px; margin: 0 auto; padding: 0 16px 32px; color: var(--muted); font-size: 13px; }
 
 @media (max-width: 640px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .doc { padding: 24px 18px; }
   .topbar h1 { font-size: 20px; }
+  .before-after { grid-template-columns: 1fr; }
 }
