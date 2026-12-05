@@ -127,6 +127,9 @@ tr.total td { font-weight: 700; border-top: 2px solid var(--text); border-bottom
 .sig div { min-width: 200px; border-top: 1px solid var(--text); padding-top: 6px; font-size: 13px; }
 .doc-foot { margin-top: 28px; border-top: 1px solid var(--border); padding-top: 8px; color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; }
 .btn.big { padding: 13px 26px; font-size: 17px; font-weight: 600; min-height: 48px; }
+label { font-size: 14px; line-height: 1.45; color: var(--muted); }
+label input, label select { display: block; margin-top: 4px; min-width: 180px; }
+input[type="number"] { font: inherit; line-height: 1.4; min-height: 40px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px; background: #fff; color: var(--text); }
 
 /* ---- Run the whole fund month ---- */
 .run-hero { border: 2px solid var(--accent); }

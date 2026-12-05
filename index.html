@@ -142,6 +142,85 @@
     <p id="docStatus" class="muted" aria-live="polite">Import the sample LFS export first, then build a document.</p>
   </section>
 
+  <!-- FEATURE 1: SUBSCRIPTION AGREEMENT AUTOFILL -->
+  <section class="card" id="subAgreement">
+    <h2>Subscription agreement autofill <span class="badge">SAMPLE - DRAFT</span></h2>
+    <p class="hint">Dummy investor details fill a subscription agreement draft from a template. This is a dummy template, not Lanturn's real template. A Reviewer approves before the PDF download.</p>
+    <div class="row">
+      <label>Investor name <input type="text" id="subName" value="Aisha Khan"></label>
+      <label>Commitment (USD) <input type="number" id="subCommitment" value="5000000" min="0" step="1000"></label>
+      <label>KYC status
+        <select id="subKyc">
+          <option value="Cleared">Cleared</option>
+          <option value="Pending">Pending</option>
+          <option value="Expired">Expired</option>
+        </select>
+      </label>
+      <label>Fund <input type="text" id="subFund" value="Meridian Growth Fund II"></label>
+    </div>
+    <div class="row">
+      <button id="fillAgreementBtn" class="btn primary">Fill agreement draft</button>
+      <button id="subApproveBtn" class="btn" disabled>Reviewer approve</button>
+      <button id="subDownloadBtn" class="btn primary" disabled>Download agreement (PDF)</button>
+    </div>
+    <div id="subChecks" aria-live="polite"></div>
+    <div id="subPreview" aria-live="polite"></div>
+  </section>
+
+  <!-- FEATURE 2: KYC PACK CHECKER -->
+  <section class="card" id="kycPack">
+    <h2>KYC pack checker <span class="badge">SAMPLE - DRAFT</span></h2>
+    <p class="hint">Dummy investor documents. Each document shows a clear pass or fail. This demo performs no real KYC check.</p>
+    <div class="row">
+      <button id="loadKycBtn" class="btn primary">Load sample KYC pack</button>
+      <span id="kycSummary" class="muted" aria-live="polite">Not loaded yet.</span>
+    </div>
+    <div class="table-wrap"><table id="kycTable"></table></div>
+  </section>
+
+  <!-- FEATURE 3: BANK RECONCILIATION -->
+  <section class="card" id="bankRec">
+    <h2>Bank reconciliation <span class="badge">SAMPLE - DRAFT</span></h2>
+    <p class="hint">Dummy bank statement rows matched to the ledger by reference and amount. Unmatched rows stop as exceptions for a Reviewer. Totals must tie out.</p>
+    <div class="row">
+      <button id="runRecBtn" class="btn primary">Run sample reconciliation</button>
+      <span id="recTotals" class="muted" aria-live="polite">Not run yet.</span>
+    </div>
+    <h3>Matched</h3>
+    <div class="table-wrap"><table id="recMatchedTable"></table></div>
+    <h3>Exceptions</h3>
+    <div id="recExceptions" aria-live="polite"></div>
+  </section>
+
+  <!-- FEATURE 4: DEADLINE RADAR -->
+  <section class="card" id="deadlineRadar">
+    <h2>Deadline radar <span class="badge">SAMPLE - DRAFT</span></h2>
+    <p class="hint">Dummy ACRA, IRAS, AGM and Annual Return dates, sorted by soonest. Nothing here files with ACRA or IRAS.</p>
+    <div class="row">
+      <button id="loadDeadlinesBtn" class="btn primary">Show sample deadlines</button>
+      <span id="deadlineSummary" class="muted" aria-live="polite">Not loaded yet.</span>
+    </div>
+    <div class="table-wrap"><table id="deadlineTable"></table></div>
+  </section>
+
+  <!-- FEATURE 5: PAYROLL AND MANAGEMENT ACCOUNTS -->
+  <section class="card" id="payrollAccounts">
+    <h2>Monthly payroll and management accounts <span class="badge">SAMPLE - DRAFT</span></h2>
+    <p class="hint">Dummy salary data for November 2026. CPF rates shown are simplified and illustrative. A Reviewer approves before any PDF download.</p>
+    <div class="row">
+      <button id="loadPayrollBtn" class="btn primary">Load sample payroll</button>
+      <button id="payrollApproveBtn" class="btn" disabled>Reviewer approve</button>
+      <button id="payrollPdfBtn" class="btn primary" disabled>Download payroll report (PDF)</button>
+      <button id="mgmtPdfBtn" class="btn" disabled>Download management accounts (PDF)</button>
+    </div>
+    <h3>Payroll, November 2026 (SGD)</h3>
+    <div class="table-wrap"><table id="payrollTable"></table></div>
+    <div id="payslipSummary" aria-live="polite"></div>
+    <h3>Management accounts, November 2026 (SGD)</h3>
+    <div class="table-wrap"><table id="mgmtTable"></table></div>
+    <p id="mgmtNote" class="muted" aria-live="polite"></p>
+  </section>
+
   <section class="card">
     <h2>Audit log</h2>
     <ol id="auditLog" class="audit"></ol>

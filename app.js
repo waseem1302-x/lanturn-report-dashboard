@@ -27,6 +27,12 @@ const state = {
   runInProgress: false,
   runReportsBuilt: 0,
   runPaymentsMatched: 0,
+  subAgreement: null,   // {name, commitment, kyc, fund, approved}
+  kycLoaded: false,
+  recRun: false,
+  recExceptions: [],    // {date, payer, ref, amount, reason}
+  payrollLoaded: false,
+  payrollApproved: false,
 };
 
 const SAMPLE_LPS = [
@@ -528,6 +534,338 @@ function buildRawPdf(lines, title) {
   pdf += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF`;
   return new Blob([pdf], { type: "application/pdf" });
 }
+function downloadPdfLines(title, file, lines) {
+  let blob;
+  if (window.jspdf && window.jspdf.jsPDF) {
+    blob = buildPdfWithJsPdf(lines, title);
+  } else {
+    blob = buildRawPdf(lines, title);
+  }
+  downloadBlob(blob, file);
+  audit(`Downloaded ${title} as a PDF file.`);
+}
+
+/* ---------- Feature 1: subscription agreement autofill ---------- */
+function fillAgreement() {
+  const name = $("subName").value.trim();
+  const commitment = Number($("subCommitment").value) || 0;
+  const kyc = $("subKyc").value;
+  const fund = $("subFund").value.trim() || "Meridian Growth Fund II";
+  const checks = [
+    { label: "Investor name provided", ok: name.length > 0 },
+    { label: "Commitment above zero", ok: commitment > 0 },
+    { label: "KYC status is Cleared", ok: kyc === "Cleared" },
+    { label: "Fund name provided", ok: fund.length > 0 },
+  ];
+  const allOk = checks.every((c) => c.ok);
+  $("subChecks").innerHTML = "<h3>Completeness checks</h3>" + checks.map((c) =>
+    `<p class="${c.ok ? "pass" : "fail"}">${c.ok ? "PASS" : "FAIL"}: ${c.label}</p>`).join("") +
+    (allOk
+      ? "<p class='pass'>Draft is complete. A Reviewer must approve before download.</p>"
+      : "<p class='fail'>Draft is incomplete. Fix the failed checks above, then fill the draft again.</p>");
+  if (!allOk) {
+    state.subAgreement = null;
+    $("subPreview").innerHTML = "";
+    $("subApproveBtn").disabled = true;
+    $("subDownloadBtn").disabled = true;
+    audit("Subscription agreement draft failed completeness checks.");
+    return false;
+  }
+  state.subAgreement = { name, commitment, kyc, fund, approved: false };
+  $("subPreview").innerHTML = `
+    <div class="doc">
+      <div class="doc-head"><div><div class="fund">${fund}</div><div class="dept">Fund Administration</div></div><div class="stamp">SAMPLE - DRAFT</div></div>
+      <div class="doc-title-row"><h3>Subscription Agreement (Draft)</h3></div>
+      <p class="muted">Ref SA-2026-12 | 2 December 2026 | Dummy template, not Lanturn's real template. Synthetic data only.</p>
+      <h4>1. Subscription</h4>
+      <p>Investor: <strong>${name}</strong></p>
+      <p>Commitment: <strong>${money(commitment)}</strong></p>
+      <p>Fund: ${fund}</p>
+      <h4>2. KYC</h4>
+      <p>KYC status: <strong>${kyc}</strong>. This draft was completed only because KYC status is Cleared. This demo performs no real KYC check.</p>
+      <h4>3. Signature</h4>
+      <p>The Investor signs below to confirm the subscription. This is a sample draft only and must not be signed or filed.</p>
+      <div class="sig"><div>Investor signature<br>${name}</div><div>Date<br>2 December 2026</div></div>
+    </div>`;
+  $("subApproveBtn").disabled = false;
+  $("subDownloadBtn").disabled = true;
+  audit(`Subscription agreement draft filled for ${name} (${money(commitment)}).`);
+  return true;
+}
+function agreementPdfLines() {
+  const s = state.subAgreement;
+  return [
+    "Meridian Growth Fund II",
+    "Fund Administration",
+    "",
+    "Subscription Agreement (Draft)",
+    "Ref SA-2026-12  |  2 December 2026",
+    "SAMPLE - DRAFT: NOT FOR SIGNING OR FILING",
+    "",
+    `Investor: ${s.name}`,
+    `Commitment: ${money(s.commitment)}`,
+    `Fund: ${s.fund}`,
+    `KYC status: ${s.kyc}`,
+    "",
+    "1. Subscription",
+    "The Investor agrees to subscribe for an interest in the Fund in the amount shown above, subject to the terms of the Fund documents.",
+    "",
+    "2. KYC",
+    "This draft was completed only because KYC status is Cleared. This demo performs no real KYC check.",
+    "",
+    "3. Signature",
+    "The Investor signs below to confirm the subscription. This is a sample draft only and must not be signed or filed.",
+    "",
+    "Prepared by: Lanturn Fund Administration",
+    "Reviewed by: Reviewer",
+  ];
+}
+
+/* ---------- Feature 2: KYC pack checker ---------- */
+const SAMPLE_KYC = [
+  { investor: "Aisha Khan", doc: "Passport / ID", status: "Complete", expiry: "12 Mar 2031" },
+  { investor: "Aisha Khan", doc: "Proof of address", status: "Complete", expiry: "10 Oct 2026" },
+  { investor: "Aisha Khan", doc: "Source of funds", status: "Complete", expiry: "No expiry" },
+  { investor: "Ben Lim", doc: "Passport / ID", status: "Complete", expiry: "04 Jun 2029" },
+  { investor: "Ben Lim", doc: "Proof of address", status: "Missing", expiry: "Not provided" },
+  { investor: "Ben Lim", doc: "Source of funds", status: "Complete", expiry: "No expiry" },
+  { investor: "Chen Wei", doc: "Passport / ID", status: "Expired", expiry: "18 Sep 2026" },
+  { investor: "Chen Wei", doc: "Proof of address", status: "Complete", expiry: "22 Nov 2026" },
+  { investor: "Chen Wei", doc: "Source of funds", status: "Missing", expiry: "Not provided" },
+];
+function loadKyc() {
+  const passCount = SAMPLE_KYC.filter((d) => d.status === "Complete").length;
+  const failCount = SAMPLE_KYC.length - passCount;
+  $("kycTable").innerHTML =
+    "<tr><th>Investor</th><th>Document</th><th>Status</th><th>Expiry</th><th>Result</th></tr>" +
+    SAMPLE_KYC.map((d) => {
+      const ok = d.status === "Complete";
+      return `<tr><td>${d.investor}</td><td>${d.doc}</td><td>${d.status}</td><td>${d.expiry}</td><td class="${ok ? "pass" : "fail"}">${ok ? "PASS" : "FAIL"}</td></tr>`;
+    }).join("");
+  $("kycSummary").textContent = `${passCount} of ${SAMPLE_KYC.length} documents complete. ${failCount} need action: Ben Lim is missing proof of address, Chen Wei has an expired ID and is missing source of funds.`;
+  state.kycLoaded = true;
+  audit(`KYC pack checked: ${passCount} of ${SAMPLE_KYC.length} documents complete.`);
+}
+
+/* ---------- Feature 3: bank reconciliation ---------- */
+const REC_LEDGER = [
+  { ref: "CCN-0002-1", payer: "Aisha Khan", amount: 1050000 },
+  { ref: "CCN-0002-2", payer: "Ben Lim", amount: 315000 },
+  { ref: "CCN-0002-3", payer: "Chen Wei", amount: 420000 },
+  { ref: "FEE-2026-11", payer: "Meridian Growth Fund II", amount: 100000 },
+];
+const REC_BANK = [
+  { date: "2026-12-10", payer: "Aisha Khan", ref: "CCN-0002-1", amount: 1050000 },
+  { date: "2026-12-11", payer: "Ben Lim", ref: "CCN-0002-2", amount: 315000 },
+  { date: "2026-12-12", payer: "Chen Wei", ref: "CCN-0002-3", amount: 420000 },
+  { date: "2026-12-12", payer: "Meridian Growth Fund II", ref: "FEE-2026-11", amount: 100000 },
+  { date: "2026-12-13", payer: "Island Holdings", ref: "UNKNOWN-001", amount: 50000 },
+  { date: "2026-12-13", payer: "Aisha Khan", ref: "CCN-0002-1", amount: 1050000 },
+];
+function runRec() {
+  const matched = [];
+  const seenRefs = new Set();
+  state.recExceptions = [];
+  REC_BANK.forEach((row) => {
+    const key = row.ref + "|" + row.amount;
+    const ledgerRow = REC_LEDGER.find((l) => l.ref === row.ref && l.amount === row.amount);
+    if (ledgerRow && !seenRefs.has(key)) {
+      seenRefs.add(key);
+      matched.push(row);
+    } else if (ledgerRow && seenRefs.has(key)) {
+      state.recExceptions.push({ ...row, reason: "Duplicate: this reference and amount already matched once." });
+    } else {
+      state.recExceptions.push({ ...row, reason: "No ledger entry with this reference and amount." });
+    }
+  });
+  const bankTotal = REC_BANK.reduce((s, r) => s + r.amount, 0);
+  const ledgerTotal = REC_LEDGER.reduce((s, r) => s + r.amount, 0);
+  const matchedTotal = matched.reduce((s, r) => s + r.amount, 0);
+  const exceptionTotal = state.recExceptions.reduce((s, r) => s + r.amount, 0);
+  const tiesOut = matchedTotal + exceptionTotal === bankTotal && matchedTotal === ledgerTotal;
+  $("recMatchedTable").innerHTML =
+    "<tr><th>Date</th><th>Payer</th><th>Reference</th><th>Amount</th></tr>" +
+    matched.map((r) => `<tr><td>${r.date}</td><td>${r.payer}</td><td>${r.ref}</td><td>${money(r.amount)}</td></tr>`).join("") +
+    `<tr class="total"><td></td><td></td><td>Matched total</td><td>${money(matchedTotal)}</td></tr>`;
+  $("recTotals").textContent = `Bank total ${money(bankTotal)} = matched ${money(matchedTotal)} + exceptions ${money(exceptionTotal)}. Ledger total ${money(ledgerTotal)}. ${tiesOut ? "Totals tie out." : "Totals do NOT tie out."}`;
+  $("recExceptions").innerHTML = state.recExceptions.length
+    ? state.recExceptions.map((e, i) => `
+      <div class="exception">
+        <strong>Exception: needs a Reviewer.</strong><br>
+        ${e.date} · ${money(e.amount)} from ${e.payer} (ref ${e.ref}). ${e.reason} The ledger was not changed.
+        <div class="row">
+          <button class="btn" data-rec-accept="${i}">Reviewer accept as matched</button>
+          <button class="btn danger" data-rec-reject="${i}">Reviewer reject</button>
+        </div>
+      </div>`).join("")
+    : "<p class='pass'>No exceptions. Every bank row matched.</p>";
+  $("recExceptions").querySelectorAll("[data-rec-accept]").forEach((b) => b.onclick = () => {
+    if (!requireReviewer("accept a reconciliation exception")) return;
+    const e = state.recExceptions.splice(Number(b.dataset.recAccept), 1)[0];
+    audit(`Reconciliation exception ${money(e.amount)} from ${e.payer} accepted by Reviewer.`);
+    runRecRefreshAfterReview();
+  });
+  $("recExceptions").querySelectorAll("[data-rec-reject]").forEach((b) => b.onclick = () => {
+    if (!requireReviewer("reject a reconciliation exception")) return;
+    const e = state.recExceptions.splice(Number(b.dataset.recReject), 1)[0];
+    audit(`Reconciliation exception ${money(e.amount)} from ${e.payer} rejected by Reviewer.`);
+    runRecRefreshAfterReview();
+  });
+  state.recRun = true;
+  audit(`Bank reconciliation run: ${matched.length} matched, ${state.recExceptions.length} exceptions, totals ${tiesOut ? "tie out" : "do not tie out"}.`);
+}
+function runRecRefreshAfterReview() {
+  // Re-render the exception list without re-running the match, so a
+  // Reviewer decision is not undone by a fresh run.
+  if (!state.recExceptions.length) {
+    $("recExceptions").innerHTML = "<p class='pass'>No exceptions left. Every remaining bank row is matched or resolved.</p>";
+    return;
+  }
+  const saved = state.recExceptions.slice();
+  // Rebuild only the exception block from the remaining items.
+  $("recExceptions").innerHTML = saved.map((e, i) => `
+    <div class="exception">
+      <strong>Exception: needs a Reviewer.</strong><br>
+      ${e.date} · ${money(e.amount)} from ${e.payer} (ref ${e.ref}). ${e.reason} The ledger was not changed.
+      <div class="row">
+        <button class="btn" data-rec-accept="${i}">Reviewer accept as matched</button>
+        <button class="btn danger" data-rec-reject="${i}">Reviewer reject</button>
+      </div>
+    </div>`).join("");
+  $("recExceptions").querySelectorAll("[data-rec-accept]").forEach((b) => b.onclick = () => {
+    if (!requireReviewer("accept a reconciliation exception")) return;
+    const e = state.recExceptions.splice(Number(b.dataset.recAccept), 1)[0];
+    audit(`Reconciliation exception ${money(e.amount)} from ${e.payer} accepted by Reviewer.`);
+    runRecRefreshAfterReview();
+  });
+  $("recExceptions").querySelectorAll("[data-rec-reject]").forEach((b) => b.onclick = () => {
+    if (!requireReviewer("reject a reconciliation exception")) return;
+    const e = state.recExceptions.splice(Number(b.dataset.recReject), 1)[0];
+    audit(`Reconciliation exception ${money(e.amount)} from ${e.payer} rejected by Reviewer.`);
+    runRecRefreshAfterReview();
+  });
+}
+
+/* ---------- Feature 4: deadline radar ---------- */
+const SAMPLE_DEADLINES = [
+  { item: "IRAS Form C-S filing", body: "IRAS", due: "2026-11-30" },
+  { item: "CPF submission, November payroll", body: "CPF", due: "2026-12-14" },
+  { item: "ACRA Annual Return", body: "ACRA", due: "2026-12-31" },
+  { item: "GST filing, Q4 2026", body: "IRAS", due: "2027-01-31" },
+  { item: "Annual General Meeting", body: "ACRA", due: "2027-04-30" },
+  { item: "Financial statements filing", body: "ACRA", due: "2027-05-31" },
+];
+function deadlineStatus(dueDate, today) {
+  const days = Math.round((dueDate - today) / 86400000);
+  if (days < 0) return { label: "Overdue", cls: "fail", days };
+  if (days <= 30) return { label: "Due soon", cls: "fail", days };
+  return { label: "OK", cls: "pass", days };
+}
+function loadDeadlines() {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const sorted = SAMPLE_DEADLINES.map((d) => ({ ...d, dueDate: new Date(d.due + "T00:00:00") }))
+    .sort((a, b) => a.dueDate - b.dueDate);
+  const overdue = sorted.filter((d) => deadlineStatus(d.dueDate, today).label === "Overdue").length;
+  const soon = sorted.filter((d) => deadlineStatus(d.dueDate, today).label === "Due soon").length;
+  $("deadlineTable").innerHTML =
+    "<tr><th>Deadline</th><th>Body</th><th>Due</th><th>Days left</th><th>Status</th></tr>" +
+    sorted.map((d) => {
+      const s = deadlineStatus(d.dueDate, today);
+      return `<tr><td>${d.item}</td><td>${d.body}</td><td>${fmtDate(d.dueDate)}</td><td>${s.days}</td><td class="${s.cls}">${s.label}</td></tr>`;
+    }).join("");
+  $("deadlineSummary").textContent = `${sorted.length} deadlines, soonest first. ${overdue} overdue, ${soon} due soon. Dummy dates only.`;
+  audit(`Deadline radar loaded: ${overdue} overdue, ${soon} due soon.`);
+}
+
+/* ---------- Feature 5: payroll and management accounts ---------- */
+const sgd = (n) => "SGD " + Math.round(n).toLocaleString("en-US");
+const SAMPLE_PAYROLL = [
+  { name: "Priya Nair", role: "Fund Accountant", gross: 6500 },
+  { name: "Daniel Ong", role: "Operations Associate", gross: 5200 },
+  { name: "Mei Chen", role: "Compliance Officer", gross: 5800 },
+  { name: "Arjun Rao", role: "Analyst", gross: 4800 },
+];
+const MGMT_NOV = [
+  { line: "Management fee income", amount: 100000 },
+  { line: "Payroll (gross salaries)", amount: -22300 },
+  { line: "Employer CPF", amount: -3791 },
+  { line: "Office rent", amount: -8000 },
+  { line: "Software and subscriptions", amount: -2500 },
+  { line: "Professional fees", amount: -4200 },
+];
+function payrollRows() {
+  return SAMPLE_PAYROLL.map((p) => {
+    const employeeCpf = Math.round(p.gross * 0.20);
+    const employerCpf = Math.round(p.gross * 0.17);
+    return { ...p, employeeCpf, employerCpf, net: p.gross - employeeCpf };
+  });
+}
+function loadPayroll() {
+  const rows = payrollRows();
+  const totalGross = rows.reduce((s, r) => s + r.gross, 0);
+  const totalEmployeeCpf = rows.reduce((s, r) => s + r.employeeCpf, 0);
+  const totalEmployerCpf = rows.reduce((s, r) => s + r.employerCpf, 0);
+  const totalNet = rows.reduce((s, r) => s + r.net, 0);
+  $("payrollTable").innerHTML =
+    "<tr><th>Staff</th><th>Role</th><th>Gross</th><th>Employee CPF (20%)</th><th>Employer CPF (17%)</th><th>Net pay</th></tr>" +
+    rows.map((r) => `<tr><td>${r.name}</td><td>${r.role}</td><td>${sgd(r.gross)}</td><td>${sgd(r.employeeCpf)}</td><td>${sgd(r.employerCpf)}</td><td>${sgd(r.net)}</td></tr>`).join("") +
+    `<tr class="total"><td></td><td>Total</td><td>${sgd(totalGross)}</td><td>${sgd(totalEmployeeCpf)}</td><td>${sgd(totalEmployerCpf)}</td><td>${sgd(totalNet)}</td></tr>`;
+  $("payslipSummary").innerHTML =
+    `<p><strong>Payslips summary:</strong> ${rows.length} payslips for November 2026. ` +
+    rows.map((r) => `${r.name} net ${sgd(r.net)}`).join(", ") + ".</p>" +
+    "<p class='muted'>CPF rates shown are simplified and illustrative, not a CPF calculation for filing.</p>";
+  const netProfit = MGMT_NOV.reduce((s, l) => s + l.amount, 0);
+  $("mgmtTable").innerHTML =
+    "<tr><th>Line</th><th>Amount</th></tr>" +
+    MGMT_NOV.map((l) => `<tr><td>${l.line}</td><td>${sgd(l.amount)}</td></tr>`).join("") +
+    `<tr class="total"><td>Net profit, November 2026</td><td>${sgd(netProfit)}</td></tr>`;
+  $("mgmtNote").textContent = `Income ${sgd(100000)} less expenses ${sgd(100000 - netProfit)} = net profit ${sgd(netProfit)}. Dummy figures only.`;
+  state.payrollLoaded = true;
+  $("payrollApproveBtn").disabled = false;
+  audit(`Payroll loaded: ${rows.length} staff, gross ${sgd(totalGross)}, net profit ${sgd(netProfit)}.`);
+}
+function payrollPdfLines() {
+  const rows = payrollRows();
+  const lines = [
+    "Lanturn Fund Administration",
+    "",
+    "Monthly Payroll Report, November 2026",
+    "SAMPLE - DRAFT: SYNTHETIC DATA ONLY",
+    "",
+  ];
+  rows.forEach((r) => {
+    lines.push(`${r.name} (${r.role}): gross ${sgd(r.gross)}, employee CPF ${sgd(r.employeeCpf)}, employer CPF ${sgd(r.employerCpf)}, net pay ${sgd(r.net)}`);
+  });
+  lines.push("");
+  lines.push(`Total gross: ${sgd(rows.reduce((s, r) => s + r.gross, 0))}`);
+  lines.push(`Total net pay: ${sgd(rows.reduce((s, r) => s + r.net, 0))}`);
+  lines.push(`Total employer CPF: ${sgd(rows.reduce((s, r) => s + r.employerCpf, 0))}`);
+  lines.push("");
+  lines.push("CPF rates shown are simplified and illustrative, not a CPF calculation for filing.");
+  lines.push("");
+  lines.push("Prepared by: Lanturn Fund Administration");
+  lines.push("Reviewed by: Reviewer");
+  return lines;
+}
+function mgmtPdfLines() {
+  const lines = [
+    "Lanturn Fund Administration",
+    "",
+    "Monthly Management Accounts, November 2026",
+    "SAMPLE - DRAFT: SYNTHETIC DATA ONLY",
+    "",
+  ];
+  MGMT_NOV.forEach((l) => lines.push(`${l.line}: ${sgd(l.amount)}`));
+  lines.push("");
+  lines.push(`Net profit, November 2026: ${sgd(MGMT_NOV.reduce((s, l) => s + l.amount, 0))}`);
+  lines.push("");
+  lines.push("Dummy figures only. This is a sample summary, not filed accounts.");
+  lines.push("");
+  lines.push("Prepared by: Lanturn Fund Administration");
+  lines.push("Reviewed by: Reviewer");
+  return lines;
+}
 function downloadPdf(kind, lpName) {
   const meta = docMeta(kind);
   if (kind === "notice" && !state.call) { alert("Parse a manager message and generate a capital call first."); return; }
@@ -592,7 +930,7 @@ async function runWholeMonth() {
     li.innerHTML = `<span class="run-icon">…</span> <strong>${label}</strong><span class="run-detail"></span>`;
     stepsEl.appendChild(li);
     await sleep(450);
-    const result = fn ? fn() : "";
+    const result = fn ? await fn() : "";
     li.className = "run-step done";
     li.querySelector(".run-icon").textContent = "✓";
     li.querySelector(".run-detail").textContent = " " + (result || detail || "");
@@ -698,6 +1036,40 @@ $("startFeedBtn").onclick = () => { startFeed(); };
 $("docSelect").onchange = renderDoc;
 $("downloadDocBtn").onclick = () => { downloadPdf($("docSelect").value); };
 $("runMonthBtn").onclick = () => { runWholeMonth(); };
+
+/* ---------- new features wiring ---------- */
+$("fillAgreementBtn").onclick = () => { fillAgreement(); };
+$("subApproveBtn").onclick = () => {
+  if (!state.subAgreement) return;
+  if (!requireReviewer("approve a subscription agreement")) return;
+  state.subAgreement.approved = true;
+  $("subDownloadBtn").disabled = false;
+  audit(`Subscription agreement for ${state.subAgreement.name} approved by Reviewer.`);
+};
+$("subDownloadBtn").onclick = () => {
+  if (!state.subAgreement || !state.subAgreement.approved) { alert("A Reviewer must approve the agreement first."); return; }
+  downloadPdfLines("Subscription Agreement (Draft)", "subscription-agreement.pdf", agreementPdfLines());
+};
+$("loadKycBtn").onclick = () => { loadKyc(); };
+$("runRecBtn").onclick = () => { runRec(); };
+$("loadDeadlinesBtn").onclick = () => { loadDeadlines(); };
+$("loadPayrollBtn").onclick = () => { loadPayroll(); };
+$("payrollApproveBtn").onclick = () => {
+  if (!state.payrollLoaded) return;
+  if (!requireReviewer("approve the payroll report")) return;
+  state.payrollApproved = true;
+  $("payrollPdfBtn").disabled = false;
+  $("mgmtPdfBtn").disabled = false;
+  audit("Payroll and management accounts approved by Reviewer.");
+};
+$("payrollPdfBtn").onclick = () => {
+  if (!state.payrollApproved) { alert("A Reviewer must approve the payroll report first."); return; }
+  downloadPdfLines("Monthly Payroll Report, November 2026", "payroll-report-nov-2026.pdf", payrollPdfLines());
+};
+$("mgmtPdfBtn").onclick = () => {
+  if (!state.payrollApproved) { alert("A Reviewer must approve the management accounts first."); return; }
+  downloadPdfLines("Monthly Management Accounts, November 2026", "management-accounts-nov-2026.pdf", mgmtPdfLines());
+};
 
 renderDoc();
 audit("Demo loaded. Sample data is synthetic.");

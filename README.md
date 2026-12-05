@@ -30,11 +30,22 @@ A **Before / After** strip shows the contrast: the manual way (message → re-ty
 
 A Reviewer approves before any statement is sent, any reminder is approved, or any exception is applied.
 
+## Five new features (December 2026)
+
+All five use dummy, synthetic data only, are labelled SAMPLE - DRAFT, and sit behind the same Reviewer approval gate where a send or download happens.
+
+1. **Subscription agreement autofill**: Enter a dummy investor name, commitment and KYC status (pre-filled with Aisha Khan, USD 5,000,000, Cleared) and click **Fill agreement draft**. Completeness checks run first: name provided, commitment above zero, KYC status Cleared, fund name provided. A failed check blocks the draft and says which check failed. A complete draft shows as an official-format preview, then a Reviewer approves it, then **Download agreement (PDF)** saves it as a real PDF. The template is a dummy template, not Lanturn's real template.
+2. **KYC pack checker**: Click **Load sample KYC pack** to see 9 dummy documents for Aisha Khan, Ben Lim and Chen Wei. Each row shows the document, its status (Complete, Missing or Expired), its expiry date and a clear PASS or FAIL. Summary: 6 of 9 complete. Ben Lim is missing proof of address; Chen Wei has an expired ID and is missing source of funds. This demo performs no real KYC check.
+3. **Bank reconciliation**: Click **Run sample reconciliation** to match 6 dummy bank statement rows to 4 ledger entries by reference and amount. 4 rows match, 2 stop as exceptions for a Reviewer: an unknown USD 50,000 payment from Island Holdings, and a duplicate USD 1,050,000 Aisha Khan row that already matched once. Totals tie out: bank total USD 2,985,000 = matched USD 1,885,000 + exceptions USD 1,100,000, and matched total equals ledger total USD 1,885,000. A Reviewer can accept or reject each exception; the ledger is not changed by an unmatched row.
+4. **Deadline radar**: Click **Show sample deadlines** to see 6 dummy ACRA, IRAS, CPF, GST and AGM dates, sorted by soonest, with days left and a status of Overdue, Due soon (30 days or less) or OK. On 5 December 2026 the IRAS Form C-S filing (30 November 2026) shows as Overdue. Nothing here files with ACRA or IRAS.
+5. **Monthly payroll and management accounts**: Click **Load sample payroll** for November 2026 dummy salary data for 4 staff. The payroll report shows gross pay, employee CPF at 20 percent, employer CPF at 17 percent and net pay: total gross SGD 22,300, total employee CPF SGD 4,460, total employer CPF SGD 3,791, total net pay SGD 17,840, plus a payslips summary naming each person's net pay. The management accounts summary shows management fee income SGD 100,000 less expenses SGD 40,791, giving net profit SGD 59,209. A Reviewer approves once, then both reports download as real PDFs. CPF rates shown are simplified and illustrative, not a CPF calculation for filing.
+
 ## What it does NOT automate
 
 - **No real bank connection.** The live feed is a simulation with fixed sample payments.
 - **No real Lanturn template.** Lanturn's real report templates, LP data and bank formats are private and were not available; the document layout is a plausible official format built from public research.
 - **No real KYC, filing or sending.** Nothing here files with ACRA, IRAS, CPF or MOM, and the demo sends no emails or messages.
+- **New features are dummy data only.** The subscription agreement uses a dummy template, not Lanturn's real template. The KYC pack, bank reconciliation, deadline radar, payroll and management accounts all use fixed synthetic sample data. The CPF rates are simplified and illustrative. The deadline dates are dummy dates, not real filing dates.
 - **No real timings.** The "about 2 days" Before figure is illustrative demo text, not a measured Lanturn number. The After time is measured live in the tab.
 - **No database.** Everything resets on reload.
 
