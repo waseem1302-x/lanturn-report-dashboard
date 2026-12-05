@@ -33,8 +33,8 @@ body {
 .row.align-bottom label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; color: var(--text); }
 .row.align-bottom label select { margin-top: 0; }
 .fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
-.fields label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; color: var(--text); }
-.fields label input, .fields label select { width: 100%; min-width: 0; margin-top: 0; }
+.fields label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; color: var(--text); min-width: 0; }
+.fields label input, .fields label select { width: 100%; max-width: 100%; min-width: 0; margin-top: 0; box-sizing: border-box; }
 .badge {
   display: inline-block; padding: 3px 10px; border-radius: 999px;
   border: 1px solid var(--danger); color: var(--danger);
