@@ -1,4 +1,4 @@
-/* Lanturn Report Dashboard — public static demo.
+/* Lanturn Report Dashboard: public static demo.
    Client-side only. All data lives in memory and resets on reload.
    No LLM is used for maths: parsing extracts figures, allocation and
    roll-forward use fixed arithmetic. No real bank connection.
@@ -50,7 +50,7 @@ const SAMPLE_BANK =
 /* ---------- audit log & counters ---------- */
 function audit(text) {
   const li = document.createElement("li");
-  li.textContent = new Date().toLocaleTimeString() + " — " + text;
+  li.textContent = new Date().toLocaleTimeString() + ": " + text;
   $("auditLog").prepend(li);
 }
 function countReport() {
@@ -121,7 +121,7 @@ function loadLps(lps, detected, sourceLabel) {
   state.lps = lps.slice(0, 20);
   const total = (k) => state.lps.reduce((s, lp) => s + lp[k], 0);
   $("detected").innerHTML = detected.map((d) => `<span class="chip">detected: ${d}</span>`).join("") +
-    `<span class="chip">${state.lps.length} LPs read from ${sourceLabel} — nothing was typed.</span>` +
+    `<span class="chip">${state.lps.length} LPs read from ${sourceLabel}, nothing was typed.</span>` +
     (lps.length > 20 ? `<span class="chip">${lps.length - 20} rows left out (20 LP cap).</span>` : "");
   $("totals").innerHTML =
     `<span>Commitment ${money(total("commitment"))}</span>` +
@@ -186,16 +186,16 @@ function rollForwardChecks() {
   return state.lps.map((lp) => {
     const expected = lp.openingNav + lp.contributions - lp.distributions;
     const ok = Math.abs(expected - lp.closingNav) < 0.01;
-    return { lp: lp.name, ok, detail: `Opening ${money(lp.openingNav)} + contributions ${money(lp.contributions)} − distributions ${money(lp.distributions)} = ${money(expected)}; closing ${money(lp.closingNav)}.` };
+    return { lp: lp.name, ok, detail: `Opening ${money(lp.openingNav)} + contributions ${money(lp.contributions)} - distributions ${money(lp.distributions)} = ${money(expected)}; closing ${money(lp.closingNav)}.` };
   });
 }
 function parseMessageAndAllocate() {
   state.call = { ...parseManagerMessage($("managerMsg").value), allocations: [] };
   state.call.allocations = allocateCall();
   const checks = rollForwardChecks();
-  $("parsed").innerHTML = `<p><strong>Parsed:</strong> ${state.call.fund} — call ${money(state.call.callAmount)}, fee ${money(state.call.fee)}, due ${fmtDate(state.call.dueDate)}.</p>`;
+  $("parsed").innerHTML = `<p><strong>Parsed:</strong> ${state.call.fund}, call ${money(state.call.callAmount)}, fee ${money(state.call.fee)}, due ${fmtDate(state.call.dueDate)}.</p>`;
   $("checks").innerHTML = "<h3>Checks</h3>" + checks.map((c) =>
-    `<p class="${c.ok ? "pass" : "fail"}">${c.ok ? "PASS" : "FAIL"} — ${c.lp}</p><p class="muted">${c.detail}</p>`).join("");
+    `<p class="${c.ok ? "pass" : "fail"}">${c.ok ? "PASS" : "FAIL"}: ${c.lp}</p><p class="muted">${c.detail}</p>`).join("");
   $("allocationTable").innerHTML =
     "<tr><th>LP</th><th>Share</th><th>Capital call</th><th>Fee</th><th>Total due</th></tr>" +
     state.call.allocations.map((a) => `<tr><td>${a.lp}</td><td>${Math.round(a.share * 100)}%</td><td>${money(a.call)}</td><td>${money(a.fee)}</td><td>${money(a.total)}</td></tr>`).join("");
@@ -220,11 +220,11 @@ function matchPayment(p) {
     alloc.paid = (alloc.paid || 0) + p.amount;
     state.payments.push({ ...p, status: alloc.paid >= alloc.total ? "paid in full" : "partial" });
     state.runPaymentsMatched += 1;
-    state.pendingSends.push({ lp: p.payer, label: `Updated statement — ${p.payer} (${money(p.amount)} received)` });
+    state.pendingSends.push({ lp: p.payer, label: `Updated statement for ${p.payer} (${money(p.amount)} received)` });
     audit(`Live feed: ${money(p.amount)} from ${p.payer} matched and applied.`);
   } else {
     state.exceptions.push({ ...p });
-    audit(`Live feed: ${money(p.amount)} from ${p.payer} could not be matched — exception.`);
+    audit(`Live feed: ${money(p.amount)} from ${p.payer} could not be matched: exception.`);
   }
   renderTracker();
   renderExceptions();
@@ -251,7 +251,7 @@ function renderExceptions() {
   if (!state.exceptions.length) { el.innerHTML = ""; return; }
   el.innerHTML = state.exceptions.map((e, i) => `
     <div class="exception">
-      <strong>Exception — needs a Reviewer.</strong><br>
+      <strong>Exception: needs a Reviewer.</strong><br>
       ${money(e.amount)} from ${e.payer} (ref ${e.ref}) could not be matched. The ledger was not changed.
       <div class="row">
         <button class="btn" data-assign="${i}">Assign to Chen Wei</button>
@@ -295,7 +295,7 @@ function startFeed() {
   if (!state.call) { alert("Parse a manager message first."); return Promise.resolve(false); }
   if (state.feedTimer) return Promise.resolve(false);
   state.feedIndex = 0;
-  $("feedStatus").textContent = "Feed live — payments arriving…";
+  $("feedStatus").textContent = "Feed live: payments arriving...";
   $("feedLog").innerHTML = "";
   audit("Simulated live feed started.");
   return new Promise((resolve) => {
@@ -313,7 +313,7 @@ function startFeed() {
       }
       const p = FEED_PAYMENTS[state.feedIndex++];
       const div = document.createElement("div");
-      div.textContent = `${new Date().toLocaleTimeString()} — ${money(p.amount)} from ${p.payer} (ref ${p.ref})`;
+      div.textContent = `${new Date().toLocaleTimeString()}: ${money(p.amount)} from ${p.payer} (ref ${p.ref})`;
       $("feedLog").appendChild(div);
       matchPayment(p);
     }, state.feedIntervalMs);
@@ -329,13 +329,13 @@ function renderUnpaid() {
     .filter((u) => u.outstanding > 0)
     .sort((a, b) => b.outstanding - a.outstanding);
   el.innerHTML = unpaid.length
-    ? "<ul>" + unpaid.map((u) => `<li>${u.lp} — ${money(u.outstanding)} outstanding</li>`).join("") + "</ul>"
+    ? "<ul>" + unpaid.map((u) => `<li>${u.lp}: ${money(u.outstanding)} outstanding</li>`).join("") + "</ul>"
     : "<p class='pass'>All LPs paid in full.</p>";
   const draft = $("reminderDraft");
   if (unpaid.length) {
     const top = unpaid[0];
     draft.innerHTML = `
-      <h3>Reminder draft — ${top.lp}</h3>
+      <h3>Reminder draft for ${top.lp}</h3>
       <p>Dear ${top.lp}, a gentle reminder that ${money(top.outstanding)} remains outstanding on the capital call due ${fmtDate(state.call.dueDate)}. Please arrange payment at your earliest convenience.</p>
       <button class="btn primary" id="approveReminderBtn">Reviewer approve reminder</button>`;
     $("approveReminderBtn").onclick = () => {
@@ -351,7 +351,7 @@ function renderUnpaid() {
 /* ---------- Documents: plain-text content, downloaded as real PDFs ---------- */
 function docMeta(kind) {
   if (kind === "notice") return { title: "Capital Call Notice", ref: "CCN-0002", file: "capital-call-notice.pdf" };
-  if (kind === "agreement") return { title: "Subscription Agreement — Draft", ref: "SA-2026-12", file: "subscription-agreement.pdf" };
+  if (kind === "agreement") return { title: "Subscription Agreement (Draft)", ref: "SA-2026-12", file: "subscription-agreement.pdf" };
   return { title: "Capital Account Statement", ref: "CAS-2026-12", file: "capital-account-statement.pdf" };
 }
 function docLines(kind, lpName) {
@@ -362,14 +362,14 @@ function docLines(kind, lpName) {
   lines.push("");
   lines.push(meta.title);
   lines.push(`Ref ${meta.ref}  |  2 December 2026`);
-  lines.push("SAMPLE — DRAFT — NOT FOR SIGNING OR FILING");
+  lines.push("SAMPLE - DRAFT: NOT FOR SIGNING OR FILING");
   lines.push("");
   if (kind === "statement") {
     const lps = lpName ? state.lps.filter((lp) => lp.name === lpName) : state.lps;
     lps.forEach((lp, idx) => {
       if (idx > 0) lines.push("");
       lines.push(`To: ${lp.name}`);
-      lines.push("Period: 1 November 2026 – 30 November 2026");
+      lines.push("Period: 1 November 2026 to 30 November 2026");
       lines.push("");
       lines.push("1. Capital account");
       lines.push(`Commitment: ${money(lp.commitment)}`);
@@ -389,7 +389,7 @@ function docLines(kind, lpName) {
     const c = state.call;
     lines.push("To: All Limited Partners");
     lines.push("From: Lanturn Fund Administration");
-    lines.push(`Subject: Capital call — ${money(c.callAmount)} plus management fee ${money(c.fee)}`);
+    lines.push(`Subject: Capital call: ${money(c.callAmount)} plus management fee ${money(c.fee)}`);
     lines.push(`Due date: ${fmtDate(c.dueDate)}`);
     lines.push("");
     lines.push("1. Amount called");
@@ -406,8 +406,8 @@ function docLines(kind, lpName) {
     lines.push("Please pay the amount shown for your partnership by the due date, quoting your reference. This is a sample draft, not a real call notice.");
   } else if (kind === "agreement") {
     const lp = state.lps[0];
-    lines.push(`Investor: ${lp ? lp.name : "—"}`);
-    lines.push(`Commitment: ${lp ? money(lp.commitment) : "—"}`);
+    lines.push(`Investor: ${lp ? lp.name : "Not provided"}`);
+    lines.push(`Commitment: ${lp ? money(lp.commitment) : "Not provided"}`);
     lines.push("");
     lines.push("1. Subscription");
     lines.push("The Investor agrees to subscribe for an interest in the Fund in the amount shown above, subject to the terms of the Fund documents.");
@@ -547,7 +547,7 @@ function renderDoc() {
   const meta = docMeta(kind);
   const ready = (kind === "statement" && state.lps.length) || (kind === "notice" && state.call) || kind === "agreement";
   $("docStatus").textContent = ready
-    ? `${meta.title} ready — click “Download document (PDF)” to save it as a real PDF file.`
+    ? `${meta.title} ready. Click "Download document (PDF)" to save it as a real PDF file.`
     : "Import the sample LFS export first, then build a document.";
 }
 
@@ -568,7 +568,7 @@ function resetRunState() {
   $("checks").innerHTML = "";
   $("allocationTable").innerHTML = "";
   $("trackerTable").innerHTML = "";
-  $("statOutstanding").textContent = "—";
+  $("statOutstanding").textContent = "-";
   $("exceptions").innerHTML = "";
   renderPendingSends();
   renderUnpaid();
@@ -604,11 +604,11 @@ async function runWholeMonth() {
       const { lps, detected } = rowsToLps(parseCsvText(SAMPLE_CSV));
       loadLps(lps, detected, "LFS_export_sample.csv");
       renderDoc();
-      return `${state.lps.length} LPs, Commitment ${money(10000000)}, NAV ${money(6030000)} — nothing typed.`;
+      return `${state.lps.length} LPs, Commitment ${money(10000000)}, NAV ${money(6030000)}, nothing typed.`;
     });
     await step("Parse the manager's message", "", () => {
       parseMessageAndAllocate();
-      return `${state.call.fund} — call ${money(state.call.callAmount)}, fee ${money(state.call.fee)}, due ${fmtDate(state.call.dueDate)}.`;
+      return `${state.call.fund}, call ${money(state.call.callAmount)}, fee ${money(state.call.fee)}, due ${fmtDate(state.call.dueDate)}.`;
     });
     await step("Allocate the capital call", "", () => {
       const ok = rollForwardChecks().every((c) => c.ok);
@@ -624,12 +624,12 @@ async function runWholeMonth() {
       audit("Run the whole fund month: Capital Call Letter Pack and Capital Account Statements built.");
       return `${state.lps.length} statements and 1 letter pack built.`;
     });
-    await step("Simulated live feed — payments arrive", "", async () => {
+    await step("Simulated live feed: payments arrive", "", async () => {
       await startFeed();
       return `${state.runPaymentsMatched} payments matched, ${state.exceptions.length} exception.`;
     });
     await step("Exceptions", "", () => {
-      if (!state.exceptions.length) return "No exceptions — every payment matched.";
+      if (!state.exceptions.length) return "No exceptions. Every payment matched.";
       return `${state.exceptions.length} payment could not be matched and is waiting for a Reviewer. The ledger was not changed.`;
     });
     await step("Updated statements", "", () => {
@@ -661,7 +661,7 @@ $("sampleLfsBtn").onclick = () => {
 $("sampleBankBtn").onclick = () => {
   const rows = parseCsvText(SAMPLE_BANK).slice(1);
   const log = $("feedLog");
-  log.innerHTML = "<div>Sample bank file loaded — 3 rows. Use Start live feed to apply them, or review them below.</div>";
+  log.innerHTML = "<div>Sample bank file loaded: 3 rows. Use Start live feed to apply them, or review them below.</div>";
   rows.forEach((r) => {
     const div = document.createElement("div");
     div.textContent = `${r[0]} · ${r[1]} · ${r[2]} · ${money(Number(r[3]))}`;

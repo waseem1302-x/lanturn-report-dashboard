@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Lanturn Report Dashboard — Demo</title>
+<title>Lanturn Report Dashboard - Demo</title>
 <link rel="stylesheet" href="styles.css">
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -15,7 +15,7 @@
     <p class="subtitle">Fund administration demo &middot; synthetic data only &middot; no real bank connection &middot; no live filing</p>
   </div>
   <div class="top-right">
-    <span class="badge">SAMPLE &mdash; DRAFT</span>
+    <span class="badge">SAMPLE - DRAFT</span>
     <label class="role">Role
       <select id="roleSelect">
         <option value="preparer">Preparer</option>
@@ -30,7 +30,7 @@
     <div class="stat"><span class="stat-label">Reports today</span><span class="stat-num" id="statToday">0</span></div>
     <div class="stat"><span class="stat-label">Reports this month</span><span class="stat-num" id="statMonth">0</span></div>
     <div class="stat"><span class="stat-label">LPs imported</span><span class="stat-num" id="statLps">0</span></div>
-    <div class="stat"><span class="stat-label">Outstanding</span><span class="stat-num" id="statOutstanding">&mdash;</span></div>
+    <div class="stat"><span class="stat-label">Outstanding</span><span class="stat-num" id="statOutstanding">-</span></div>
   </section>
 
   <!-- RUN THE WHOLE FUND MONTH -->
@@ -45,13 +45,13 @@
     <ol id="runSteps" class="run-steps" aria-live="polite"></ol>
     <div class="before-after">
       <div class="ba-col">
-        <h3>Before &mdash; manual</h3>
+        <h3>Before: manual</h3>
         <p>Manager message &rarr; staff re-type &rarr; letters one by one &rarr; chase investors &rarr; match bank rows by hand &rarr; rebuild statements.</p>
         <p><strong>About 2 days of staff work.</strong></p>
         <p class="muted">The &ldquo;about 2 days&rdquo; figure is illustrative demo text, not Lanturn&rsquo;s measured time.</p>
       </div>
       <div class="ba-col">
-        <h3>After &mdash; this run</h3>
+        <h3>After: this run</h3>
         <p id="afterSummary">Run the pipeline to see what it just did.</p>
         <p class="muted">Time taken is measured live in this tab. Counts are the live counts from this run.</p>
       </div>
@@ -121,7 +121,7 @@
   <!-- DOCUMENTS -->
   <section class="card" id="documents">
     <h2>Documents</h2>
-    <p class="hint">Official format. Every document carries a SAMPLE &mdash; DRAFT stamp and watermark. Downloading saves a real PDF file to your device, like Chrome does — it does not open inside this app.</p>
+    <p class="hint">Official format. Every document carries a SAMPLE - DRAFT stamp and watermark. Downloading saves a real PDF file to your device, like Chrome does. It does not open inside this app.</p>
     <div class="row">
       <label>Show
         <select id="docSelect">
